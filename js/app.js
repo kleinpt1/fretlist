@@ -133,12 +133,23 @@ function plTotal(p){return p.songs?p.songs.length:p.total;}
 function plOf(set){return SPOTIFY.find(p=>p.id===set.spId);}
 /* ---------- Live Spotify ---------- */
 function storeTracks(list){list.forEach(t=>{const v=splitTitle(t.name);D.tracks[t.id]={id:t.id,title:v.title,ver:v.ver,artist:t.artist,url:t.url};});return list.map(t=>t.id);}
-async function loadPlaylists(){const old=D.playlists;D.playlists=(await SP.playlists()).map(p=>Object.assign(p,{songs:(old.find(o=>o.id===p.id)||{}).songs||null}));SPOTIFY=D.playlists;save();}
-async function loadPlaylist(id){const p=SPOTIFY.find(x=>x.id===id);p.songs=storeTracks(await SP.tracks(id));p.total=p.songs.length;save();return p;}
+async function loadPlaylists(){const old=D.playlists;D.playlists=(await SP.playlists()).map(p=>{const o=old.find(x=>x.id===p.id)||{};return Object.assign(p,{songs:o.songs||null,songsSnap:o.songsSnap,latest:o.latest||0,latestSnap:o.latestSnap});}).sort((a,b)=>b.latest-a.latest);SPOTIFY=D.playlists;save();}
+/* Finds the playlists you added songs to most recently and loads their songs ahead of time.
+   Spotify doesn't give playlist dates, so this looks at when songs were added. Unchanged playlists are not checked again. */
+const RECENT=3,CHECK=20;
+async function loadRecent(){
+ const list=D.playlists,todo=list.slice(0,CHECK).filter(p=>p.total&&(!p.latestSnap||p.latestSnap!==p.snap));
+ const one=async p=>{try{p.latest=await SP.latest(p.id,p.total);}catch(e){if(e.code==='signin'||e.status===429)throw e;p.latest=0;}p.latestSnap=p.snap;};
+ for(let i=0;i<todo.length;i+=4)await Promise.all(todo.slice(i,i+4).map(one));
+ list.sort((a,b)=>b.latest-a.latest);D.recent=list.filter(p=>p.latest).slice(0,RECENT).map(p=>p.id);save();
+ for(const id of D.recent)await loadPlaylist(id);
+}
+function recentPlaylists(){return (D.recent||[]).map(id=>SPOTIFY.find(p=>p.id===id)).filter(p=>p&&p.songs&&!D.sets.some(s=>s.spId===p.id));}
+async function loadPlaylist(id,force){const p=SPOTIFY.find(x=>x.id===id);if(!force&&p.songs&&p.snap&&p.songsSnap===p.snap)return p;p.songs=storeTracks(await SP.tracks(id));p.songsSnap=p.snap;save();return p;}
 /* One way: Spotify to Fretlist. Songs saved in Spotify since the last sync join the set. Songs you skipped or hid stay out. */
-async function syncSet(set){
+async function syncSet(set,force){
  const before=D.remote[set.spId]||[];const p=plOf(set);if(!p)return null;
- const now=(await loadPlaylist(set.spId)).songs;let added=0,removed=0;
+ const now=(await loadPlaylist(set.spId,force)).songs;let added=0,removed=0;
  now.forEach(x=>{if(!before.includes(x)&&!set.songs.includes(x)&&!set.hidden.includes(x)){set.songs.push(x);set.added[x]=0;set.origin[x]='spotify';set.isNew[x]=true;added++;}});
  set.songs=set.songs.filter(x=>{const keep=origin(set,x)==='you'||now.includes(x);if(!keep)removed++;return keep;});
  set.lastSync=Date.now();save();return{added,removed};
@@ -153,13 +164,13 @@ function spotifyError(e){
  toast(e&&e.status===403?'Spotify said no. Is this account added to the app\u2019s user list?':e&&e.status===429?'Spotify is busy. Try again in a minute.':'Couldn\u2019t reach Spotify. Try again.');
 }
 async function boot(){
- if(!LIVE){render();return;}
+ if(!LIVE){if(S.view==='home'&&resumeFill())S.view='paste';render();return;}
  try{const r=await SP.handleRedirect();
   if(r==='denied'){S.view='welcome';render();toast('Spotify sign-in was cancelled.');return;}
   if(!SP.signedIn()){S.view='welcome';render();return;}
   D.signedIn=true;
-  if(r==='signed-in'||!D.sets.length){S.view='connecting';render();await syncAll();go(D.sets.length?'home':'onboard');}
-  else{S.view='home';render();await syncAll();if(S.view==='home')render();}
+  if(r==='signed-in'||!D.sets.length){S.view='connecting';render();await syncAll();await loadRecent();go(D.sets.length?'home':'onboard');}
+  else{S.view=resumeFill()?'paste':'home';render();await syncAll();if(S.view==='home')render();await loadRecent();if(S.view==='home')render();}
  }catch(e){if(S.view==='connecting')go(D.sets.length?'home':'welcome');spotifyError(e);}
 }
 function pickList(){const p=SPOTIFY.find(x=>x.id===S.pickPl);if(!p)return[];const st=S.pickSet?getSet(S.pickSet):null;return p.songs.filter(id=>!st||!st.songs.includes(id));}
@@ -199,6 +210,8 @@ function vHome(){
   h+='<div class="card" style="margin-top:16px">'+list.map(st=>{const names=st.songs.slice(0,3).map(id=>(getSong(id)||{}).title).filter(Boolean).join(' · ');
    return '<button class="setrow" data-act="openset" data-id="'+st.id+'">'+cover(st,60,11)+'<div style="flex:1;min-width:0"><div class="nm">'+esc(st.name)+'</div><div class="songs">'+(names?esc(names):'Add some songs')+'</div><div class="st">'+readyText(st)+'<span>·</span>'+srcText(st)+'</div></div><span aria-hidden="true" style="color:var(--muted);font-size:22px">›</span></button>';}).join('')+'</div>';
  } else h+='<div class="card empty" style="margin-top:16px"><h3>'+(f==='all'?'Start your first set':'No sets here yet')+'</h3><p class="hint">Follow a Spotify playlist, or start a set from scratch.</p></div>';
+ const rec=f==='mine'?[]:recentPlaylists();
+ if(rec.length)h+='<div class="sectionlabel"><span>Recent in Spotify</span></div><div class="card">'+rec.map(p=>{const n=p.songs.filter(id=>chordsOf(getSong(id))).length;return '<button class="setrow" data-act="follow" data-id="'+esc(p.id)+'">'+cover(p,60,11)+'<div style="flex:1;min-width:0"><div class="nm">'+esc(p.name)+'</div><div class="songs">'+plPreview(p)+'</div><div class="st">'+p.songs.length+' songs'+(n?' · '+n+' with chords':'')+'</div></div><span class="pickword">Pick songs</span></button>';}).join('')+'</div>';
  h+='<div class="bigrow"><button class="btn" style="flex:1" data-act="newset">'+ic(IC.plus,18)+'New set</button><button class="btn ghost" style="flex:1" data-act="followsheet">Follow a playlist</button></div>';
  return h;
 }
@@ -214,7 +227,7 @@ function songRow(set,id,i){
  if(st==='ready'){const m=songMeta(s);const meta=[m.capo?'Capo '+m.capo:(m.key||''),m.level,s.ver].filter(Boolean).join(' · ');
   return '<div class="srow">'+num+'<button class="open" data-act="opensong" data-id="'+esc(id)+'"><span style="flex:1;min-width:0"><span class="t">'+esc(s.title)+tags+'</span><span class="a">'+esc(s.artist)+(meta?' · '+esc(meta):'')+'</span></span><span class="miniplay">'+PLAY.replace('18','16').replace('18','16')+'</span></button></div>';}
  if(st==='finding')return '<div class="srow">'+num+'<div style="flex:1;min-width:0"><span class="t">'+esc(s.title)+tags+'</span><span class="a">'+esc(s.artist)+'</span></div><span class="badge finding">Finding chords…</span></div>';
- return '<div class="srow dim">'+num+'<button class="open" data-act="opensong" data-id="'+esc(id)+'"><span style="flex:1;min-width:0"><span class="t">'+esc(s.title)+tags+'</span><span class="a">'+esc(s.artist)+' · '+(s.tab?'Better as tab':'Chords coming soon')+'</span></span></button><button class="btn small ghost" data-act="addchordsfor" data-id="'+esc(id)+'">Add chords</button></div>';
+ return '<div class="srow dim">'+num+'<button class="open" data-act="opensong" data-id="'+esc(id)+'"><span style="flex:1;min-width:0"><span class="t">'+esc(s.title)+tags+'</span><span class="a">'+esc(s.artist)+(s.tab?' · Better as tab':'')+'</span></span></button><button class="btn small ghost" data-act="addchordsfor" data-id="'+esc(id)+'">Add chords</button></div>';
 }
 function vSet(){
  const st=getSet(S.setId);if(!st)return vHome();const r=readyCount(st);
@@ -226,8 +239,10 @@ function vSet(){
   h+='<div class="hint" style="margin:16px 2px 10px">Reorder with the arrows. '+(st.source==='spotify'?'Removing a Spotify song hides it here; it stays in Spotify.':'Removing a song takes it out of this set.')+'</div>';
  } else {
   h+='<div class="bigrow"><button class="btn" style="flex:2" data-act="playset">'+PLAY+'Play set</button><button class="btn ghost" style="width:52px;padding:0" data-act="shuffle" aria-label="Shuffle">'+ic(SHUF,18)+'</button><button class="btn ghost" style="flex:1" data-act="addsongs">'+ic(IC.plus,16)+'Add</button></div>';
-  if(r)h+='<div style="font-size:12px;color:var(--muted);margin:0 2px 10px">Play set goes through the '+r+' ready song'+(r>1?'s':'')+' in order.</div>';
+  if(r&&r<st.songs.length)h+='<div style="font-size:12px;color:var(--muted);margin:0 2px 10px">Play set goes through the '+r+' ready song'+(r>1?'s':'')+' in order.</div>';
  }
+ const need=S.edit||anyFinding(st)?0:needsChords(st).length;
+ if(need)h+='<div class="needcard"><div><b>'+need+' song'+(need>1?'s need':' needs')+' chords</b><span>Paste a chord sheet for '+(need>1?'each one':'it')+'.</span></div><button data-act="fillstart">Start</button></div>';
  if(st.songs.length)h+='<div class="card" style="margin-top:6px">'+st.songs.map((id,i)=>songRow(st,id,i)).join('')+'</div>';
  else h+='<div class="card empty" style="margin-top:6px"><h3>Add your first song</h3><p class="hint">Search for songs you love. Fretlist finds the chords.</p><button class="btn" data-act="addsongs" style="margin-top:10px">Search songs</button></div>';
  const pl=plOf(st);if(pl&&pl.songs&&!S.edit){const left=pl.songs.filter(x=>!st.songs.includes(x)).length;if(left)h+='<button class="btn ghost block" style="margin-top:14px" data-act="pickmore">'+ic(IC.plus,16)+'Pick from '+left+' more in '+esc(pl.name)+'</button>';}
@@ -260,6 +275,45 @@ function vMissing(){
  '<button class="btn block" style="max-width:360px;margin-top:8px" data-act="editchords">Add chords</button>'+
  '<a class="btn ghost block" style="max-width:360px;margin-top:10px;text-decoration:none" href="https://www.google.com/search?q='+encodeURIComponent(s.title+' '+s.artist+' chords')+'" target="_blank" rel="noopener">Look up chords online ↗</a></div>';
 }
+/* ---------- Paste chords: look up, paste, check, next song ---------- */
+function needsChords(st){return st.songs.filter(id=>{const s=getSong(id);return s&&!s.tab&&!chordsOf(s);});}
+const FILL='fl_fill';
+function saveFill(){store.set(FILL,S.fill?Object.assign({at:Date.now(),songId:S.songId},S.fill):null);}
+function startFill(setId,id){const st=getSet(setId);let ids=st?needsChords(st):[];if(id){const i=ids.indexOf(id);ids=i<0?[id]:ids.slice(i).concat(ids.slice(0,i));}
+ if(!ids.length)return;S.fill={setId:st?setId:null,ids,i:0};S.setId=S.fill.setId;S.songId=ids[0];S.draft=null;S.justSaved='';saveFill();go('paste');}
+/* Phones often reload a tab after you visit another one, so pick up where you left off. */
+function resumeFill(){const f=store.get(FILL,null);if(!f||Date.now()-f.at>36e5||!getSong(f.songId)||(f.setId&&!getSet(f.setId)))return false;
+ S.fill={setId:f.setId,ids:f.ids,i:f.i};S.setId=f.setId;S.songId=f.songId;S.draft=null;S.justSaved='';return true;}
+function nextFill(){const f=S.fill;if(!f)return null;for(let i=f.i+1;i<f.ids.length;i++)if(getSong(f.ids[i])&&!chordsOf(getSong(f.ids[i])))return i;return null;}
+function endFill(){const id=S.fill&&S.fill.setId;S.fill=null;S.draft=null;store.set(FILL,null);if(id&&getSet(id)){S.setId=id;go('set');}else go('home');}
+function advanceFill(){const n=nextFill();if(n==null){endFill();return false;}S.fill.i=n;S.songId=S.fill.ids[n];S.draft=null;saveFill();go('paste');return true;}
+function fillTop(act,label){const f=S.fill;return '<div class="navtop"><button class="back" data-act="'+act+'">'+ic(IC.back,18)+label+'</button>'+(f&&f.ids.length>1?'<span class="fillcount">Song '+(f.i+1)+' of '+f.ids.length+'</span>':'')+'</div>';}
+function vPaste(){
+ const s=getSong(S.songId);if(!s)return vHome();const st=S.fill&&S.fill.setId?getSet(S.fill.setId):null;
+ return fillTop('fillexit',st?esc(st.name):'Back')+(S.justSaved?'<div class="savednote" role="status">'+ic(IC.check,20)+'<span>'+esc(S.justSaved)+'</span></div>':'')+
+ '<div class="songhead"><h1 class="hf">'+esc(s.title)+'</h1><div class="by">'+esc(s.artist)+'</div></div>'+
+ '<h2 class="stepname">1. Find a chord sheet and copy it</h2><a class="btn ghost block" style="text-decoration:none" href="https://www.google.com/search?q='+encodeURIComponent(s.title+' '+s.artist.split(', ')[0]+' guitar chords')+'" target="_blank" rel="noopener">'+ic(IC.search,18)+'Look up chords</a>'+
+ '<label class="stepname" for="sheettext">2. Paste it here</label><p class="hint" style="margin:0 0 12px">Copy the whole page if that\u2019s easier. We keep the chords and drop the rest.</p>'+
+ '<textarea id="sheettext" placeholder="Paste the chord sheet" autocapitalize="off" autocorrect="off" spellcheck="false">'+esc(S.draft?S.draft.text:'')+'</textarea><div class="err" id="paste_err" role="alert"></div>'+
+ '<button class="btn block" id="pastebtn" data-act="pastego">'+(S.draft&&S.draft.text?'Get the chords':'Paste')+'</button>'+
+ '<button class="textbtn" style="display:block;margin:8px auto 0;color:var(--muted)" data-act="fillskip">'+(nextFill()!=null?'Skip this song':'Finish later')+'</button>';
+}
+function readSheet(text){
+ const r=ChordSheet.parse(text);
+ if(!r.sections.length){S.draft={text};const e=document.getElementById('paste_err');if(e)e.textContent=text.trim()?'We couldn\u2019t find any chords in that. Copy the part of the page with the chord names above the words.':'Paste a chord sheet first.';return;}
+ S.draft={text,capo:r.capo,sections:r.sections};go('check');
+}
+function vCheck(){
+ const s=getSong(S.songId),d=S.draft;if(!s||!d||!d.sections)return vPaste();
+ const uniq=new Set(d.sections.flatMap(x=>x.lines.join(' ').split(' '))).size,n=d.sections.length;
+ let h=fillTop('repaste','Paste again')+'<div class="songhead"><h1 class="hf">'+esc(s.title)+'</h1><div class="by">We found '+uniq+' chord'+(uniq>1?'s':'')+' in '+n+' section'+(n>1?'s':'')+'. Look right?</div></div>';
+ h+='<div class="caporow"><span>Capo</span><div><button data-act="dcapo" data-d="-1" aria-label="Capo down">\u2212</button><b aria-live="polite">'+(d.capo?'Fret '+d.capo:'None')+'</b><button data-act="dcapo" data-d="1" aria-label="Capo up">+</button></div></div>';
+ d.sections.forEach((sec,i)=>{h+='<div class="sec"><h2 style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px"><span>'+esc(sec.name)+'</span><button class="xbtn" data-act="dsec" data-i="'+i+'" aria-label="Remove '+esc(sec.name)+'">'+ic(IC.x,16)+'</button></h2>';
+  sec.lines.forEach((l,j)=>{h+='<div class="bars" style="grid-template-columns:repeat(4,minmax(0,1fr))">'+l.split(' ').map((c,k)=>'<button class="chip hf" style="font-size:20px" data-act="dchord" data-i="'+i+'" data-j="'+j+'" data-k="'+k+'" aria-label="Change '+esc(c)+'">'+esc(c)+'</button>').join('')+'</div>';});h+='</div>';});
+ return h+'<p class="hint" style="margin-top:18px">Tap a chord to change it. Lyrics were dropped.</p>';
+}
+function saveDraft(){const s=getSong(S.songId);D.custom[s.id]={capo:S.draft.capo,sections:S.draft.sections};delete D.prefs[s.id];save();return s;}
+function dropChord(i,j,k){const secs=S.draft.sections,cs=secs[i].lines[j].split(' ');cs.splice(k,1);if(cs.length)secs[i].lines[j]=cs.join(' ');else secs[i].lines.splice(j,1);if(!secs[i].lines.length)secs.splice(i,1);}
 function vAdd(){
  const s=S.editFor?getSong(S.editFor):null;
  let h='<button class="back" data-act="addback">'+ic(IC.back,18)+'Back</button><div class="songhead"><h1 class="hf">'+(s?(chordsOf(s)?'Edit chords':'Add chords'):'Add a song')+'</h1><div class="by">'+(s?esc(s.title)+' · '+esc(s.artist):'Type just the chord names. No lyrics needed.')+'</div></div>';
@@ -302,6 +356,7 @@ function queueBar(){
 }
 function tabBar(){
  const el=document.getElementById('tabbar');
+ if(S.view==='check'&&S.draft&&S.draft.sections){const n=nextFill();el.innerHTML='<div class="donebar"><div class="in" style="display:grid;gap:8px"><button class="btn block" data-act="'+(n==null?'saveplay':'savenext')+'"><span class="clip">'+(n==null?'Save and play':'Save, then do '+esc(getSong(S.fill.ids[n]).title))+'</span></button><button class="btn ghost block" data-act="'+(n==null?'savenext':'saveplay')+'">'+(n==null?'Save and go to set':'Save and play this one')+'</button></div></div>';return;}
  if(S.view==='picker'){el.innerHTML='<div class="donebar"><div class="in"><button class="btn block" id="pickdone" data-act="pickdone">'+pickLabel()+'</button></div></div>';return;}
  if(S.view==='search'&&S.target){const n=S.addedCount||0;el.innerHTML='<div class="donebar"><div class="in"><button class="btn block" data-act="searchback">'+(n?'Done · '+n+' added':'Done')+'</button></div></div>';return;}
  if(!['home','search','set'].includes(S.view)){el.innerHTML='';return;}
@@ -316,7 +371,7 @@ function tabBar(){
 const SPEEDS=[0,0.3,0.6,1.1],SPEEDNAMES=['Off','Slow','Medium','Fast'];
 function render(){
  document.documentElement.style.setProperty('--chip',S.size+'px');
- const v={picker:vPicker,onboard:vOnboard,done:vDone,welcome:vWelcome,connecting:vConnecting,home:vHome,set:vSet,search:vSearch,missing:vMissing,add:vAdd,song:vSong}[S.view]||vHome;
+ const v={paste:vPaste,check:vCheck,picker:vPicker,onboard:vOnboard,done:vDone,welcome:vWelcome,connecting:vConnecting,home:vHome,set:vSet,search:vSearch,missing:vMissing,add:vAdd,song:vSong}[S.view]||vHome;
  document.getElementById('app').innerHTML=v();queueBar();tabBar();
  if(S.view==='search'){const q=document.getElementById('q');if(q&&S.focus){q.focus();S.focus=false;}}
 }
@@ -354,8 +409,10 @@ function tick(){
  raf=requestAnimationFrame(tick);
 }
 
-document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value;document.getElementById('results').innerHTML=results();const c=document.getElementById('clearq');if(c)c.style.display=S.q?'':'none';}});
-document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='setname'){e.preventDefault();document.querySelector('[data-act="createset"]').click();}});
+document.addEventListener('input',e=>{if(e.target.id==='sheettext'){document.getElementById('pastebtn').textContent=e.target.value.trim()?'Get the chords':'Paste';document.getElementById('paste_err').textContent='';}
+ if(e.target.id==='q'){S.q=e.target.value;document.getElementById('results').innerHTML=results();const c=document.getElementById('clearq');if(c)c.style.display=S.q?'':'none';}});
+document.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='chordname'){e.preventDefault();document.querySelector('[data-act="chordsave"]').click();}
+ if(e.key==='Enter'&&e.target.id==='setname'){e.preventDefault();document.querySelector('[data-act="createset"]').click();}});
 document.getElementById('sheet').addEventListener('click',e=>{if(e.target.id==='sheet')closeSheet();});
 document.addEventListener('click',e=>{
  const el=e.target.closest('[data-act]');if(!el)return;const a=el.dataset.act;const id=el.dataset.id;
@@ -370,7 +427,24 @@ document.addEventListener('click',e=>{
    (sp&&LIVE?'<button class="pick" data-act="syncnow"><span style="font-weight:600">Sync now</span><span style="margin-left:auto;color:var(--muted);font-size:13px">Last synced '+ago(st.lastSync)+'</span></button>':'')+
    '<button class="pick" data-act="confirmdel"><span style="font-weight:600;color:#ff8a7a">'+(sp?'Unfollow playlist':'Delete set')+'</span></button></div>');break;}
   case 'shuffle':{const set=getSet(S.setId);const q=set.songs.filter(x=>status(set,x)==='ready');if(!q.length){toast('No songs are ready yet');break;}for(let i=q.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[q[i],q[j]]=[q[j],q[i]];}S.queue=q;S.qi=0;S.songId=q[0];go('song');break;}
-  case 'addchordsfor':S.songId=id;S.editFor=id;go('add');break;
+  case 'addchordsfor':startFill(S.setId,id);break;
+  case 'fillstart':startFill(S.setId);break;
+  case 'fillexit':endFill();break;
+  case 'fillskip':S.justSaved='';advanceFill();break;
+  case 'pastego':{const box=document.getElementById('sheettext');if(box.value.trim()){readSheet(box.value);break;}
+   const manual=()=>{box.focus();toast('Press and hold in the box, then tap Paste');};
+   if(navigator.clipboard&&navigator.clipboard.readText)navigator.clipboard.readText().then(t=>{if(S.view!=='paste')return;if(!t.trim()){document.getElementById('paste_err').textContent='Nothing copied yet. Copy a chord sheet, then come back.';return;}box.value=t;document.getElementById('pastebtn').textContent='Get the chords';readSheet(t);}).catch(manual);else manual();break;}
+  case 'repaste':S.draft={text:''};go('paste');break;
+  case 'dcapo':S.draft.capo=Math.max(0,Math.min(11,S.draft.capo+ +el.dataset.d));render();break;
+  case 'dsec':{const i=+el.dataset.i,gone=S.draft.sections.splice(i,1)[0],d=S.draft;if(!d.sections.length){d.sections.push(gone);toast('Keep at least one section');break;}render();undoToast('Removed '+gone.name,()=>{d.sections.splice(i,0,gone);if(S.view==='check')render();});break;}
+  case 'dchord':{const {i,j,k}=el.dataset,c=S.draft.sections[i].lines[j].split(' ')[k];S.chordAt=[+i,+j,+k];
+   openSheet('<h3>Change chord</h3><label for="chordname">Chord name</label><input id="chordname" value="'+esc(c)+'" maxlength="12" autocapitalize="off" autocorrect="off" spellcheck="false"><div class="err" id="chord_err" role="alert"></div><div style="display:flex;gap:10px;margin-top:12px"><button class="btn ghost" style="flex:1" data-act="chorddel">Remove</button><button class="btn" style="flex:1" data-act="chordsave">Save</button></div>');
+   setTimeout(()=>{const x=document.getElementById('chordname');if(x){x.focus();x.select();}},50);break;}
+  case 'chordsave':{const v=document.getElementById('chordname').value;if(!ChordSheet.isChord(v)){document.getElementById('chord_err').textContent='Use a chord name like C, Am, F#m, G7 or D/F#.';break;}
+   const [i,j,k]=S.chordAt,cs=S.draft.sections[i].lines[j].split(' ');cs[k]=ChordSheet.clean(v);S.draft.sections[i].lines[j]=cs.join(' ');closeSheet();render();break;}
+  case 'chorddel':{const [i,j,k]=S.chordAt,d=S.draft;if(d.sections.length===1&&d.sections[0].lines.join(' ').split(' ').length===1){document.getElementById('chord_err').textContent='This is the only chord left.';break;}dropChord(i,j,k);closeSheet();render();break;}
+  case 'savenext':{const s=saveDraft(),st=S.fill.setId&&getSet(S.fill.setId);S.justSaved=s.title+' is ready.'+(st?' '+readyCount(st)+' of '+st.songs.length+' done.':'');if(!advanceFill())toast(s.title+' is ready to play');break;}
+  case 'saveplay':{const s=saveDraft(),st=S.fill&&S.fill.setId&&getSet(S.fill.setId);S.fill=null;S.draft=null;store.set(FILL,null);if(st&&st.songs.includes(s.id)){S.setId=st.id;playFrom(st,s.id);}else{S.queue=[s.id];S.qi=0;S.songId=s.id;go('song');}break;}
   case 'resume':{const set=getSet(D.last.setId);S.setId=set.id;playFrom(set,D.last.songId);break;}
 
   case 'pickmore':{closeSheet();const st=getSet(S.setId);if(!plOf(st)){toast('That playlist isn\u2019t in your Spotify any more');break;}openPicker(st.spId,st.id);break;}
@@ -391,7 +465,7 @@ document.addEventListener('click',e=>{
   case 'revertchords':delete D.custom[S.editFor];save();S.editFor=null;go('song');toast('Back to Fretlist’s chords');break;
   case 'signin':if(LIVE){SP.login().catch(spotifyError);break;}S.view='connecting';render();setTimeout(()=>{D.signedIn=true;save();S.pick={};go(D.sets.length?'home':'onboard');},1100);break;
   case 'account':openSheet('<h3>Account</h3><p class="hint">'+(LIVE?'Connected to Spotify.':'Demo mode.')+' Your sets are saved in this browser, so they won\u2019t show up on another device.</p><button class="btn ghost block" style="margin-top:10px" data-act="reset">Sign out and clear my sets</button>');break;
-  case 'reset':SP.logout();SPOTIFY=LIVE?[]:DEMO_PLAYLISTS;D=FRESH();save();closeSheet();S.q='';go('welcome');break;
+  case 'reset':SP.logout();S.fill=null;store.set(FILL,null);SPOTIFY=LIVE?[]:DEMO_PLAYLISTS;D=FRESH();save();closeSheet();S.q='';go('welcome');break;
   case 'home':go('home');break;
   case 'openset':S.setId=id;go('set');break;
   case 'follow':closeSheet();if(!LIVE){openPicker(id);break;}
@@ -411,7 +485,7 @@ document.addEventListener('click',e=>{
   case 'pickset':{if(id==='__new'){newSetSheet();break;}const set=getSet(id);addToSet(set,S.pending);S.pending=null;closeSheet();toast('Added to '+set.name);break;}
   case 'newsong':S.editFor=null;go('add');break;
   case 'opensong':{const set=getSet(S.setId);const st=status(set,id);if(st==='finding'){toast('Still finding chords…');break;}
-   if(st==='ready')playFrom(set,id);else{S.songId=id;go('missing');}break;}
+   if(st==='ready')playFrom(set,id);else if(getSong(id).tab){S.songId=id;go('missing');}else startFill(S.setId,id);break;}
   case 'rmsong':{const set=getSet(S.setId);const idx=set.songs.indexOf(id);const snap=JSON.stringify(set);const s=getSong(id);
    set.songs.splice(idx,1);if(set.source==='spotify'&&origin(set,id)==='spotify'&&!set.hidden.includes(id))set.hidden.push(id);
    save();render();undoToast('Removed '+s.title,()=>{Object.assign(set,JSON.parse(snap));save();render();});break;}
@@ -426,17 +500,18 @@ document.addEventListener('click',e=>{
   case 'confirmdel':{const st=getSet(S.setId);const sp=st.source==='spotify';openSheet('<h3>'+(sp?'Unfollow ':'Delete ')+esc(st.name)+'?</h3><p class="hint">'+(sp?'It leaves Fretlist. The playlist stays in your Spotify.':'This removes the set and its song order. Chords you added stay in your songbook.')+'</p><div style="display:flex;gap:10px;margin-top:12px"><button class="btn ghost" style="flex:1" data-act="closesheet">Cancel</button><button class="btn" style="flex:1;background:#ff8a7a;color:#2a0b06" data-act="delset">'+(sp?'Unfollow':'Delete')+'</button></div>');break;}
   case 'closesheet':closeSheet();break;
   case 'syncnow':{const set=getSet(S.setId);closeSheet();toast('Syncing\u2026');
-   syncSet(set).then(r=>{if(!r){toast('That playlist isn\u2019t in your Spotify any more');return;}D.remote[set.spId]=plOf(set).songs.slice();save();if(S.view==='set')render();toast(r.added||r.removed?'Synced: '+r.added+' new, '+r.removed+' removed':'Already up to date');}).catch(spotifyError);break;}
+   syncSet(set,true).then(r=>{if(!r){toast('That playlist isn\u2019t in your Spotify any more');return;}D.remote[set.spId]=plOf(set).songs.slice();save();if(S.view==='set')render();toast(r.added||r.removed?'Synced: '+r.added+' new, '+r.removed+' removed':'Already up to date');}).catch(spotifyError);break;}
   case 'delset':{closeSheet();const i=D.sets.findIndex(x=>x.id===S.setId);const snap=D.sets[i];D.sets.splice(i,1);if(D.last&&D.last.setId===snap.id)D.last=null;save();go('home');undoToast((snap.source==='spotify'?'Unfollowed ':'Deleted ')+snap.name,()=>{D.sets.splice(i,0,snap);save();render();});break;}
   case 'playset':playFrom(getSet(S.setId));break;
   case 'toset':if(getSet(S.setId))go('set');else go('home');break;
-  case 'editchords':S.editFor=S.songId;go('add');break;
+  case 'editchords':startFill(S.setId,S.songId);break;
   case 'addback':if(S.editBack==='song'){S.editBack=null;S.editFor=null;go('song');}else if(S.editFor){S.editFor=null;go(getSet(S.setId)?'set':'home');}else go('search');break;
   case 'savechords':{
    const err=document.getElementById('f_err');const capo=Math.max(0,Math.min(11,parseInt(document.getElementById('f_capo').value,10)||0));
    const r=parseChordText(document.getElementById('f_chords').value);
    let title='',artist='';
    if(!S.editFor){title=document.getElementById('f_title').value.trim();artist=document.getElementById('f_artist').value.trim();if(!title){err.textContent='Give the song a title.';break;}}
+   if(r.bad.length){const p=ChordSheet.parse(document.getElementById('f_chords').value);if(p.sections.length&&r.bad.length>3){r.sections=p.sections;r.bad=[];}}
    if(!r.sections.length){err.textContent='Add at least one line of chords.';break;}
    if(r.bad.length){err.textContent='Didn’t recognise: '+r.bad.slice(0,5).join(', ')+'. Use names like C, Am, F#m, G7, D/F#.';break;}
    let sid=S.editFor;const fromSong=S.editBack==='song';S.editBack=null;

@@ -43,7 +43,9 @@ const SP=(()=>{
  async function all(path,limit){const out=[];for(let offset=0;;offset+=limit){const page=await get(path+'?limit='+limit+'&offset='+offset);out.push(...page.items);if(!page.next)return out;}}
  return{
   enabled:!!id,login,handleRedirect,signedIn:()=>!!read(KEY),logout:()=>{localStorage.removeItem(KEY);},
-  playlists:async()=>(await all('/me/playlists',50)).filter(Boolean).map(p=>({id:p.id,name:p.name,total:(p.items||p.tracks||{}).total||0})),
+  playlists:async()=>(await all('/me/playlists',50)).filter(Boolean).map(p=>({id:p.id,name:p.name,total:(p.items||p.tracks||{}).total||0,snap:p.snapshot_id||''})),
+  /* When a song was last added. New songs normally go at the end, so the last page is enough. */
+  latest:async(pid,total)=>Math.max(0,...(await get('/playlists/'+encodeURIComponent(pid)+'/items?limit=50&offset='+Math.max(0,total-50))).items.map(x=>Date.parse(x&&x.added_at)||0)),
   tracks:async pid=>{const seen=new Set();return(await all('/playlists/'+encodeURIComponent(pid)+'/items',100)).map(x=>x&&(x.item||x.track))
    .filter(t=>t&&t.id&&t.type!=='episode'&&!seen.has(t.id)&&seen.add(t.id))
    .map(t=>({id:t.id,name:t.name,artist:(t.artists||[]).map(a=>a.name).join(', '),url:(t.external_urls||{}).spotify||''}));}

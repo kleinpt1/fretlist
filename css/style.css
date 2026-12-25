@@ -164,3 +164,18 @@ h1.title{font-family:'Space Grotesk',Inter,sans-serif;font-size:28px;margin:6px 
 .syncline{font-size:13px;color:var(--muted);margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 html,body{height:100%;overflow:hidden}
 .scroller{position:fixed;inset:0;overflow-y:auto;-webkit-overflow-scrolling:touch;overscroll-behavior-y:contain}
+
+/* Paste chords */
+.needcard{display:flex;align-items:center;gap:12px;background:#2a2116;border:1px solid #59431f;border-radius:16px;padding:14px 14px 14px 16px;margin:8px 0 12px}
+.needcard div{flex:1;min-width:0}.needcard b{display:block;font-size:16px}.needcard span{display:block;font-size:13px;line-height:1.4;color:#d3c3a8;margin-top:3px}
+.needcard button{border:0;height:44px;padding:0 18px;border-radius:12px;background:var(--warn);color:#2a1a02;font-weight:700;font-size:15px;flex:none}
+.fillcount{font-size:13px;font-weight:600;color:var(--muted);padding:12px 8px 12px 0}
+.savednote{display:flex;align-items:center;gap:10px;background:#12233a;color:#a9d2ff;border-radius:14px;padding:12px 14px;font-size:15px;font-weight:600;margin:6px 0 10px}.savednote svg{flex:none}
+.stepname{display:block;font-size:16px;font-weight:700;color:var(--text);margin:24px 0 10px}
+label.stepname{margin-bottom:4px}
+#sheettext{min-height:200px;font-size:16px}
+.caporow{display:flex;align-items:center;justify-content:space-between;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:6px 6px 6px 16px;margin-top:18px;font-weight:600}
+.caporow div{display:flex;align-items:center}.caporow b{min-width:64px;text-align:center}
+.caporow button{width:44px;height:44px;border:0;border-radius:10px;background:var(--surface2);font-size:20px;font-weight:700}
+.clip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.pickword{color:var(--accent);font-weight:700;font-size:14px;white-space:nowrap;flex:none}

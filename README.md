@@ -29,6 +29,7 @@ Then open http://127.0.0.1:8080/
 
 - `js/config.js`: Spotify Client ID
 - `js/songs.js`: chords. Ones marked `draft` still need checking by ear.
+- `js/chordsheet.js`: turns a pasted chord sheet into chords
 - `js/spotify.js`: sign-in and playlist reading
 - `js/app.js`: screens, sets and sync
 - `css/style.css`: the look
@@ -36,5 +37,6 @@ Then open http://127.0.0.1:8080/
 ## Good to know
 
 - Sync is one way. Fretlist only reads playlists and never changes your Spotify.
+- Each time you open Fretlist, it syncs your sets and shows the three playlists you added songs to most recently.
 - Sets are saved in the browser, so they don't move between devices.
-- Chords come from `js/songs.js` or ones you add in the app. There is no automatic chord source yet.
+- Chords come from `js/songs.js` or from sheets you paste in the app. Pasted text stays in your browser.
