@@ -8,7 +8,7 @@ It is a plain static site: no build step, no server and no secrets.
 
 1. Create an app at https://developer.spotify.com/dashboard and choose **Web API**. The app owner needs Spotify Premium.
 2. Add these Redirect URIs, exactly as written, including the final slash:
-   - `https://<your-github-username>.github.io/fretlist/`
+   - `https://kleinpt1.github.io/fretlist/`
    - `http://127.0.0.1:8080/` (for running it on your computer)
 3. Copy the **Client ID** into `js/config.js`. It is public, so it is fine to commit. Fretlist doesn't use the Client Secret, so never add it.
 4. To let friends sign in, add them under **User Management**. The Personal tier allows up to five other people.
