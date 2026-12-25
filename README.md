@@ -1,0 +1,40 @@
+# Fretlist
+
+Save songs on Spotify while you listen. Fretlist turns them into a set you can play on guitar.
+
+It is a plain static site: no build step, no server and no secrets.
+
+## Set up Spotify
+
+1. Create an app at https://developer.spotify.com/dashboard and choose **Web API**. The app owner needs Spotify Premium.
+2. Add these Redirect URIs, exactly as written, including the final slash:
+   - `https://<your-github-username>.github.io/fretlist/`
+   - `http://127.0.0.1:8080/` (for running it on your computer)
+3. Copy the **Client ID** into `js/config.js`. It is public, so it is fine to commit. Fretlist doesn't use the Client Secret, so never add it.
+4. To let friends sign in, add them under **User Management**. The Personal tier allows up to five other people.
+
+With no Client ID, the app runs in demo mode.
+
+## Publish
+
+In the GitHub repo, go to **Settings > Pages**, choose **Deploy from a branch**, then `main` and `/ (root)`. Every push to `main` updates the live site.
+
+## Run it on your computer
+
+    python3 -m http.server 8080 --bind 127.0.0.1
+
+Then open http://127.0.0.1:8080/
+
+## What's where
+
+- `js/config.js`: Spotify Client ID
+- `js/songs.js`: chords. Ones marked `draft` still need checking by ear.
+- `js/spotify.js`: sign-in and playlist reading
+- `js/app.js`: screens, sets and sync
+- `css/style.css`: the look
+
+## Good to know
+
+- Sync is one way. Fretlist only reads playlists and never changes your Spotify.
+- Sets are saved in the browser, so they don't move between devices.
+- Chords come from `js/songs.js` or ones you add in the app. There is no automatic chord source yet.
