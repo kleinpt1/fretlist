@@ -10,10 +10,10 @@ const SP=(()=>{
  const b64=bytes=>btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
  const random=n=>b64(crypto.getRandomValues(new Uint8Array(n)));
 
- async function login(){
+ async function login(ask){
   const verifier=random(64),state=random(16);write(PENDING,{verifier,state});
   const challenge=b64(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
-  location.assign('https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:id,response_type:'code',redirect_uri:redirect(),scope:SCOPE,state,code_challenge_method:'S256',code_challenge:challenge}));
+  location.assign('https://accounts.spotify.com/authorize?'+new URLSearchParams({client_id:id,response_type:'code',redirect_uri:redirect(),scope:SCOPE,state,code_challenge_method:'S256',code_challenge:challenge,show_dialog:!!ask}));
  }
  async function token(body){
   const r=await fetch('https://accounts.spotify.com/api/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams(Object.assign({client_id:id},body))});
@@ -43,6 +43,7 @@ const SP=(()=>{
  async function all(path,limit){const out=[];for(let offset=0;;offset+=limit){const page=await get(path+'?limit='+limit+'&offset='+offset);out.push(...page.items);if(!page.next)return out;}}
  return{
   enabled:!!id,login,handleRedirect,signedIn:()=>!!read(KEY),logout:()=>{localStorage.removeItem(KEY);},
+  me:async()=>(await get('/me')).id||'',
   playlists:async()=>(await all('/me/playlists',50)).filter(Boolean).map(p=>({id:p.id,name:p.name,total:(p.items||p.tracks||{}).total||0,snap:p.snapshot_id||''})),
   /* When a song was last added. New songs normally go at the end, so the last page is enough. */
   latest:async(pid,total)=>Math.max(0,...(await get('/playlists/'+encodeURIComponent(pid)+'/items?limit=50&offset='+Math.max(0,total-50))).items.map(x=>Date.parse(x&&x.added_at)||0)),

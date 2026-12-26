@@ -167,11 +167,26 @@ function spotifyError(e){
  if(e&&e.status===403&&!D.playlists.length){SP.logout();S.notice='This Spotify account isn\u2019t on the invite list yet. You can still try a sample set.';go(D.guest?'home':'welcome');if(D.guest)toast('This Spotify account isn\u2019t on the invite list yet.');return;}
  toast(e&&e.status===403?'Spotify said no. Is this account added to the app\u2019s user list?':e&&e.status===429?'Spotify is busy. Try again in a minute.':'Couldn\u2019t reach Spotify. Try again.');
 }
+/* Signing out puts everything away under that Spotify account. Signing in to the same account brings it back.
+   'unknown' means the account name was never loaded, so the next sign-in picks it up. */
+const AWAY='fl_away';
+function putAway(){const away=store.get(AWAY,{});away[D.owner||'unknown']=D;store.set(AWAY,away);D=FRESH();save();SPOTIFY=LIVE?D.playlists:DEMO_PLAYLISTS;Object.assign(S,{setId:null,songId:null,queue:[],target:null,q:'',draft:null,fill:null,songFrom:'',justSaved:''});store.set(FILL,null);}
+function bringBack(owner){
+ if(D.owner&&owner&&D.owner!==owner)putAway();
+ const away=store.get(AWAY,{}),key=away[owner]?owner:away.unknown?'unknown':'';
+ if(key){const now=D,b=Object.assign(FRESH(),away[key]);
+  b.sets=b.sets.concat(now.sets.filter(s=>!b.sets.some(x=>x.id===s.id||(s.name==='Sample set'&&x.name===s.name))));
+  b.custom=Object.assign({},now.custom,b.custom);b.userSongs=b.userSongs.concat(now.userSongs.filter(s=>!b.userSongs.some(x=>x.id===s.id)));
+  D=b;SPOTIFY=LIVE?D.playlists:DEMO_PLAYLISTS;delete away[key];store.set(AWAY,away);}
+ D.owner=owner||D.owner||'';D.signedIn=true;D.guest=false;save();
+}
 async function boot(){
  if(!LIVE){if(S.view==='home'&&resumeFill())S.view='paste';render();navInit();return;}
  try{const r=await SP.handleRedirect();
   if(r==='denied'){S.view=D.guest?'home':'welcome';render();navInit();toast('Spotify sign-in was cancelled.');return;}
+  if(!SP.signedIn()&&!D.signedIn&&D.sets.some(s=>s.source==='spotify'))putAway(); /* signed out before sets were hidden */
   if(!SP.signedIn()){S.view=D.guest?(resumeFill()?'paste':'home'):'welcome';render();navInit();return;}
+  if(r==='signed-in'||!D.owner){if(r==='signed-in'){S.view='connecting';render();navInit();}let me='';try{me=await SP.me();}catch(e){if(e.code==='signin'||e.status===403)throw e;}if(r==='signed-in')bringBack(me);else{D.owner=me;}}
   D.signedIn=true;D.guest=false;save();
   if(r==='signed-in'||!D.sets.length){S.view='connecting';render();navInit();await syncAll();await loadRecent();go(D.sets.length?'home':'onboard');}
   else{S.view=resumeFill()?'paste':'home';render();navInit();await syncAll();if(S.view==='home')render();await loadRecent();if(S.view==='home')render();}
@@ -497,13 +512,13 @@ document.addEventListener('click',e=>{
   case 'editsongchords':closeSheet();S.editFor=S.songId;S.editBack='song';go('add');break;
   case 'resetprefs':closeSheet();delete D.prefs[S.songId];save();S.transpose=0;S.size=22;render();break;
   case 'revertchords':delete D.custom[S.editFor];save();S.editFor=null;go('song');toast('Back to Fretlist’s chords');break;
-  case 'signin':closeSheet();S.notice='';if(LIVE){SP.login().catch(spotifyError);break;}S.view='connecting';render();setTimeout(()=>{D.signedIn=true;D.guest=false;save();S.pick={};go(D.sets.length?'home':'onboard');},1100);break;
+  case 'signin':closeSheet();S.notice='';if(LIVE){SP.login(Object.keys(store.get(AWAY,{})).length>0).catch(spotifyError);break;}S.view='connecting';render();setTimeout(()=>{bringBack('demo');S.pick={};go(D.sets.length?'home':'onboard');},1100);break;
   case 'sample':{S.notice='';D.guest=true;if(D.sets.length){save();go('home');break;}
    const set={id:'s'+Date.now(),name:'Sample set',source:'mine',songs:SAMPLE.slice(),added:{},origin:{},hidden:[],isNew:{}};D.sets.unshift(set);save();S.setId=set.id;go('set');break;}
   case 'account':{const on=LIVE?SP.signedIn():D.signedIn;
-   openSheet('<h3>Account</h3><p class="hint">'+(on?(LIVE?'Connected to Spotify.':'Demo mode.'):'Not connected to Spotify.')+' Your sets and chords are saved in this browser, so they won\u2019t show up on another device.</p><div style="margin-top:6px"><button class="pick" data-act="'+(on?'signout':'signin')+'"><span style="font-weight:600">'+(on?'Sign out':'Connect Spotify')+'</span>'+(on?'<span class="picknote">Keeps your sets</span>':'')+'</button>'+
+   openSheet('<h3>Account</h3><p class="hint">'+(on?(LIVE?'Connected to Spotify.':'Demo mode.'):'Not connected to Spotify.')+' Your sets and chords are saved in this browser, so they won\u2019t show up on another device.</p><div style="margin-top:6px"><button class="pick" data-act="'+(on?'signout':'signin')+'"><span style="font-weight:600">'+(on?'Sign out':'Connect Spotify')+'</span>'+(on?'<span class="picknote">Hides your sets until you sign in</span>':'')+'</button>'+
     (D.sets.length||Object.keys(D.custom).length?'<button class="pick" data-act="wipeask"><span style="font-weight:600;color:#ff8a7a">Delete all sets and chords</span></button>':'')+'</div>');break;}
-  case 'signout':SP.logout();D.signedIn=false;D.guest=false;save();closeSheet();S.notice='';go('welcome');toast('Signed out. Your sets are still saved here.');break;
+  case 'signout':SP.logout();putAway();closeSheet();S.notice='';go('welcome');nav.stack=[navSnap()];toast('Signed out. Sign back in to get your sets back.');break;
   case 'wipeask':{const n=D.sets.length,c=Object.keys(D.custom).length;openSheet('<h3>Delete everything?</h3><p class="hint">This deletes '+n+' set'+(n===1?'':'s')+' and the chords you added for '+c+' song'+(c===1?'':'s')+'. You can\u2019t undo it. Your Spotify playlists stay as they are.</p><div style="display:flex;gap:10px;margin-top:12px"><button class="btn ghost" style="flex:1" data-act="closesheet">Cancel</button><button class="btn" style="flex:1;background:#ff8a7a;color:#2a0b06" data-act="wipe">Delete</button></div>');break;}
   case 'wipe':{const k=D;D=Object.assign(FRESH(),{signedIn:k.signedIn,shapes:k.shapes,guest:k.guest,playlists:k.playlists,tracks:k.tracks,recent:k.recent||[]});SPOTIFY=LIVE?D.playlists:DEMO_PLAYLISTS;S.fill=null;S.setId=null;store.set(FILL,null);save();closeSheet();go('home');toast('Deleted');break;}
   case 'home':go('home');break;
