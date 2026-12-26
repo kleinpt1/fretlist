@@ -32,6 +32,7 @@ Then open http://127.0.0.1:8080/
 - `js/config.js`: Spotify Client ID
 - `js/songs.js`: chords. Ones marked `draft` still need checking by ear.
 - `js/chordsheet.js`: turns a pasted chord sheet into chords
+- `js/suggest.js`: AI song suggestions. Hidden unless Fretlist runs inside Claude or `suggestUrl` is set in `js/config.js`
 - `js/spotify.js`: sign-in and playlist reading
 - `js/app.js`: screens, sets and sync
 - `css/style.css`: the look

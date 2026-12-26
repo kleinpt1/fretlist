@@ -195,15 +195,56 @@ async function boot(){
 function pickList(){const p=SPOTIFY.find(x=>x.id===S.pickPl);if(!p)return[];const st=S.pickSet?getSet(S.pickSet):null;return p.songs.filter(id=>!st||!st.songs.includes(id));}
 function pickCount(){return pickList().filter(id=>S.picked[id]).length;}
 function pickLabel(){const n=pickCount();return n?(S.pickSet?'Add ':'Make a set with ')+n+' song'+(n>1?'s':''):'Pick at least one song';}
-function openPicker(plId,setId){S.pickPl=plId;S.pickSet=setId||null;S.pickBack=S.view;S.pickReady=false;S.picked={};if(!setId)SPOTIFY.find(x=>x.id===plId).songs.forEach(id=>{if(chordsOf(getSong(id)))S.picked[id]=true;});go('picker');}
+function openPicker(plId,setId){S.pickPl=plId;S.pickSet=setId||null;S.pickBack=S.view;S.pickReady=false;S.pickMode='';S.sugErr='';S.showSkip=false;S.picked={};if(!setId)SPOTIFY.find(x=>x.id===plId).songs.forEach(id=>{if(chordsOf(getSong(id)))S.picked[id]=true;});go('picker');}
+function pickRow(id,why){const s=getSong(id),on=!!S.picked[id],r=!!chordsOf(s);return '<button class="setrow" style="padding:11px 14px" data-act="picksong" data-id="'+esc(id)+'" aria-pressed="'+on+'"><span style="flex:1;min-width:0"><span style="display:block;font-weight:600;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(s.title)+'</span><span class="songs" style="display:block">'+esc(s.artist)+(s.ver?' · '+esc(s.ver):'')+'</span>'+(why?'<span class="why">'+esc(why)+'</span>':'')+'</span>'+(r?'<span class="badge ready">Chords</span>':s.tab?'<span class="badge soon">Better as tab</span>':'')+'<span class="iconbtn '+(on?'on':'')+'" aria-hidden="true">'+ic(on?IC.check:IC.plus,18)+'</span></button>';}
 function vPicker(){
- const p=SPOTIFY.find(x=>x.id===S.pickPl);const all=pickList();const ready=all.filter(id=>chordsOf(getSong(id)));const list=S.pickReady?ready:all;
+ const p=SPOTIFY.find(x=>x.id===S.pickPl);if(!p)return vHome();if(S.pickMode==='ai')return vSuggested(p);
+ const all=pickList();const ready=all.filter(id=>chordsOf(getSong(id)));const list=S.pickReady?ready:all;
  let h='<button class="back" data-act="pickback">'+ic(IC.back,18)+'Back</button><h1 class="title">Which songs do you want to play?</h1><p class="hint">'+(S.pickSet?'These songs from '+esc(p.name)+' aren’t in your set yet.':esc(p.name)+' has '+p.songs.length+' songs. '+(ready.length?'The ones with chords are already picked. For any others, you\u2019ll paste a chord sheet next.':'None have chords yet. Pick the ones you want to play, then paste a chord sheet for each.'))+'</p>';
+ if(S.sugErr)h+='<div class="needcard" role="status"><div><b>Suggestions didn\u2019t load</b><span>'+esc(S.sugErr)+'</span></div><button data-act="suggest">Try again</button></div>';
+ else if(Suggest.on()&&all.length>3)h+='<button class="sugcard" data-act="suggest">'+ic('<path d="M4 7h9M4 12h6M4 17h9"/><path d="M15 13l3 3 4-6"/>',26)+'<span><b>Suggest songs for guitar</b><span>AI sorts the list. You choose.</span></span>'+ic(IC.next,20)+'</button>';
  h+='<div class="seg"><button class="'+(S.pickReady?'':'on')+'" data-act="pickfilter" data-v="all">All '+all.length+'</button><button class="'+(S.pickReady?'on':'')+'" data-act="pickfilter" data-v="ready">With chords '+ready.length+'</button></div>';
  if(!list.length)return h+'<div class="card empty" style="margin-top:16px"><h3>Nothing left here</h3><p class="hint">Every song with chords is already in your set.</p></div>';
- h+='<div class="card" style="margin-top:16px">'+list.map(id=>{const s=getSong(id),on=!!S.picked[id],r=!!chordsOf(s);return '<button class="setrow" style="padding:11px 14px" data-act="picksong" data-id="'+id+'" aria-pressed="'+on+'"><span style="flex:1;min-width:0"><span style="display:block;font-weight:600;font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">'+esc(s.title)+'</span><span class="songs" style="display:block">'+esc(s.artist)+(s.ver?' · '+esc(s.ver):'')+'</span></span>'+(r?'<span class="badge ready">Chords</span>':s.tab?'<span class="badge soon">Better as tab</span>':'')+'<span class="iconbtn '+(on?'on':'')+'" aria-hidden="true">'+ic(on?IC.check:IC.plus,18)+'</span></button>';}).join('')+'</div>';
+ return h+'<div class="card" style="margin-top:16px">'+list.map(id=>pickRow(id)).join('')+'</div>';
+}
+/* ---------- AI suggestions ---------- */
+const LEVELS=[['beginner','Beginner','Open chords like G, C and D'],['comfortable','Comfortable','Chord changes are easy, barre chords are okay'],['advanced','Advanced','Give me anything']];
+const levelName=()=>(LEVELS.find(l=>l[0]===D.level)||['','Not set'])[1];
+function sugFor(plId){const c=D.sug&&D.sug[plId];return c&&c.level===D.level?c.map:{};}
+function vSuggested(p){
+ const map=sugFor(p.id),all=pickList(),of=g=>all.filter(id=>(map[id]||{g:'maybe'}).g===g),great=of('great'),maybe=of('maybe'),skip=of('skip');
+ let h='<button class="back" data-act="picklist">'+ic(IC.back,18)+'Full list</button><h1 class="title">'+(great.length?great.length+' song'+(great.length>1?'s look':' looks')+' great on guitar':'No clear winners here')+'</h1><p class="hint">'+(great.length?'These are AI suggestions from '+esc(p.name)+', so change anything you like.':'AI didn\u2019t find an easy fit in '+esc(p.name)+'. You can still pick any song.')+'</p>';
+ if(great.length)h+='<h2 class="stepname">Great on guitar</h2><div class="card">'+great.map(id=>pickRow(id)).join('')+'</div>';
+ if(maybe.length)h+='<h2 class="stepname">Could work</h2><div class="card">'+maybe.map(id=>pickRow(id,(map[id]||{}).why||'Not checked')).join('')+'</div>';
+ if(skip.length)h+='<div class="card" style="margin-top:24px"><button class="setrow" data-act="showskip" aria-expanded="'+!!S.showSkip+'"><span style="flex:1"><span style="display:block;font-weight:700;font-size:16px">Probably skip</span><span class="songs" style="display:block">'+skip.length+' song'+(skip.length>1?'s':'')+' that need more than a guitar</span></span><span class="pickword">'+(S.showSkip?'Hide':'Show')+'</span></button>'+(S.showSkip?skip.map(id=>pickRow(id)).join(''):'')+'</div>';
  return h;
 }
+function vLevel(){
+ const pick=S.levelPick||D.level||'comfortable',acct=S.levelFrom==='home';
+ return '<button class="back" data-act="levelback">'+ic(IC.back,18)+'Back</button><h1 class="title" style="margin-top:14px">How do you play?</h1><p class="hint">'+(acct?'This changes which songs we suggest.':'We\u2019ll only ask once. You can change it in Account.')+'</p><div style="display:grid;gap:12px;margin-top:22px">'+
+ LEVELS.map(([k,n,d])=>'<button class="level" data-act="levelpick" data-v="'+k+'" aria-pressed="'+(pick===k)+'"><span><b>'+n+'</b><span>'+d+'</span></span>'+(pick===k?ic(IC.check,24):'')+'</button>').join('')+'</div>'+
+ (acct?'':'<p class="hint" style="margin-top:28px;text-align:center">We send only the song titles, artists and your level to '+(Suggest.where()==='claude'?'Claude. It uses your Claude plan.':'an AI service.')+'</p>')+
+ '<button class="btn block" style="margin-top:'+(acct?28:8)+'px" data-act="levelsave">'+(acct?'Save':'Suggest songs')+'</button>';
+}
+function vSorting(){return '<div class="sorting"><div class="strings" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div><h1 class="title">Checking '+S.sortCount+' song'+(S.sortCount>1?'s':'')+'</h1><p class="hint" role="status">Looking for ones that work with just a guitar. This can take up to a minute.</p><button class="btn ghost block" style="margin-top:28px" data-act="sortcancel">Pick them myself</button></div>';}
+let sorting=null;
+async function suggest(){
+ const plId=S.pickPl,p=SPOTIFY.find(x=>x.id===plId);if(!p)return;if(sorting){sorting.abort();sorting=null;}S.sugErr='';
+ if(!D.level){S.levelFrom='picker';S.levelPick='';go('level');return;}
+ const have=sugFor(plId),need=pickList().filter(id=>!have[id]).map(getSong).filter(Boolean);
+ const show=()=>{S.pickMode='ai';S.showSkip=false;const m=sugFor(plId);S.picked={};pickList().forEach(id=>{if((m[id]||{}).g==='great')S.picked[id]=true;});go('picker');};
+ if(!need.length){show();return;}
+ S.sortCount=need.length;const mine=sorting=new AbortController();go('sorting');
+ try{const got=await Suggest.run(need,D.level,mine.signal);
+  D.sug=D.sug||{};D.sug[plId]={level:D.level,map:Object.assign({},have,got)};save();
+  if(sorting===mine&&S.view==='sorting'){sorting=null;show();}
+ }catch(e){if(sorting===mine&&S.view==='sorting'&&!mine.signal.aborted){sorting=null;S.pickMode='';
+   S.sugErr=e&&e.code==='rate_limited'?'You\u2019ve hit a usage limit. Try again later, or pick songs below.':e&&(e.code==='not_granted'||e.code==='consent_denied')?'AI wasn\u2019t allowed. You can still pick songs below.':'You can still pick songs below.';go('picker');}}
+ finally{if(sorting===mine)sorting=null;}
+}
+/* How often people agree with the AI: what they kept, and what they added that it missed. */
+function noteSuggestions(plId,chosen){const m=sugFor(plId),great=pickList().filter(id=>(m[id]||{}).g==='great');(D.sugLog=D.sugLog||[]).push({suggested:great.length,kept:great.filter(id=>chosen.includes(id)).length,added:chosen.filter(id=>!great.includes(id)).length});}
+function sugScore(){const t={suggested:0,kept:0,added:0};(D.sugLog||[]).forEach(x=>{t.suggested+=x.suggested;t.kept+=x.kept;t.added+=x.added;});return t;}
 function vOnboard(){
  let h='<div style="padding-top:10px"><span class="badge ready">Connected to Spotify</span><h1 class="title" style="margin-top:14px">Start with a playlist</h1><p class="hint">Next, you’ll pick the songs you want to play on guitar.</p></div>';
  if(!SPOTIFY.length)h+='<div class="card empty"><h3>No playlists found</h3><p class="hint">Make a playlist in Spotify, then come back.</p></div>';
@@ -393,22 +434,22 @@ function tabBar(){
 const SPEEDS=[0,0.3,0.6,1.1],SPEEDNAMES=['Off','Slow','Medium','Fast'];
 function render(){
  document.documentElement.style.setProperty('--chip',S.size+'px');
- const v={paste:vPaste,check:vCheck,picker:vPicker,onboard:vOnboard,done:vDone,welcome:vWelcome,connecting:vConnecting,home:vHome,set:vSet,search:vSearch,missing:vMissing,add:vAdd,song:vSong}[S.view]||vHome;
+ const v={level:vLevel,sorting:vSorting,paste:vPaste,check:vCheck,picker:vPicker,onboard:vOnboard,done:vDone,welcome:vWelcome,connecting:vConnecting,home:vHome,set:vSet,search:vSearch,missing:vMissing,add:vAdd,song:vSong}[S.view]||vHome;
  document.getElementById('app').innerHTML=v();queueBar();tabBar();
  if(S.view==='search'){const q=document.getElementById('q');if(q&&S.focus){q.focus();S.focus=false;}}
 }
 /* ---------- Back button and back swipe ---------- */
-const NAVKEYS=['view','setId','songId','queue','qi','target','pickPl','pickSet','pickBack','pickReady','picked','songFrom','editFor','editBack'];
-const PASSING=['connecting','picker','check','add','done'];
+const NAVKEYS=['view','setId','songId','queue','qi','target','pickPl','pickSet','pickBack','pickReady','picked','pickMode','levelFrom','songFrom','editFor','editBack'];
+const PASSING=['connecting','level','sorting','picker','check','add','done'];
 const nav={id:Math.random().toString(36).slice(2),stack:[],i:0,skip:0};
 const navKey=s=>['home','welcome','onboard','connecting'].includes(s.view)?'root':s.view+(['set','song','paste','picker'].includes(s.view)?':'+(s.view==='picker'?s.pickPl:s.setId):'');
 function navSnap(){const s={};NAVKEYS.forEach(k=>s[k]=S[k]);return s;}
-function navInit(){nav.stack=[{view:'home'}];nav.i=0;history.replaceState({n:nav.id,i:0},'');if(navKey(S)!=='root')navTo();else nav.stack[0]=navSnap();}
+function navInit(){nav.stack=[{view:'home'}];nav.i=0;try{history.replaceState({n:nav.id,i:0},'');}catch(e){}if(navKey(S)!=='root')navTo();else nav.stack[0]=navSnap();}
 function navTo(){
  const s=navSnap(),k=navKey(s);let j=nav.i;while(j>=0&&navKey(nav.stack[j])!==k)j--;
  if(j>=0){const by=nav.i-j;nav.i=j;nav.stack[j]=s;if(by){nav.skip++;history.go(-by);}return;}
  if(nav.i>0&&PASSING.includes(nav.stack[nav.i].view)){nav.stack[nav.i]=s;return;}
- nav.stack.length=++nav.i;nav.stack.push(s);history.pushState({n:nav.id,i:nav.i},'');
+ nav.stack.length=++nav.i;nav.stack.push(s);try{history.pushState({n:nav.id,i:nav.i},'');}catch(e){}
 }
 addEventListener('popstate',e=>{
  if(nav.skip){nav.skip--;return;}
@@ -496,10 +537,19 @@ document.addEventListener('click',e=>{
   case 'resume':{const set=getSet(D.last.setId);S.setId=set.id;playFrom(set,D.last.songId);break;}
 
   case 'pickmore':{closeSheet();const st=getSet(S.setId);if(!plOf(st)){toast('That playlist isn\u2019t in your Spotify any more');break;}openPicker(st.spId,st.id);break;}
+  case 'suggest':suggest();break;
+  case 'picklist':S.pickMode='';render();document.getElementById('sc').scrollTop=0;break;
+  case 'showskip':S.showSkip=!S.showSkip;render();break;
+  case 'levelpick':S.levelPick=el.dataset.v;render();break;
+  case 'levelback':S.levelPick='';go(S.levelFrom==='home'?'home':'picker');break;
+  case 'levelsave':D.level=S.levelPick||D.level||'comfortable';S.levelPick='';save();if(S.levelFrom==='home'){go('home');toast('Saved');}else suggest();break;
+  case 'levelopen':closeSheet();S.levelFrom='home';S.levelPick='';go('level');break;
+  case 'sortcancel':if(sorting){sorting.abort();sorting=null;}go('picker');break;
   case 'pickback':if(S.pickSet){S.setId=S.pickSet;go('set');}else go(S.pickBack==='onboard'?'onboard':'home');break;
   case 'pickfilter':S.pickReady=el.dataset.v==='ready';render();break;
   case 'picksong':{const on=S.picked[id]=!S.picked[id];el.setAttribute('aria-pressed',on);const m=el.querySelector('.iconbtn');m.classList.toggle('on',on);m.innerHTML=ic(on?IC.check:IC.plus,18);document.getElementById('pickdone').textContent=pickLabel();break;}
   case 'pickdone':{const ids=pickList().filter(x=>S.picked[x]);if(!ids.length){toast('Pick at least one song');break;}
+   if(S.pickMode==='ai')noteSuggestions(S.pickPl,ids);
    const p=SPOTIFY.find(x=>x.id===S.pickPl);const now=Date.now();let set=S.pickSet?getSet(S.pickSet):null;
    if(!set){D.remote[p.id]=p.songs.slice();set={id:'s'+now,name:p.name,source:'spotify',spId:p.id,songs:[],added:{},origin:{},hidden:[],isNew:{},lastSync:now};D.sets.unshift(set);}
    ids.forEach((sid,i)=>{set.songs.push(sid);set.added[sid]=LIVE?0:now+Math.min(i*250,3000);set.origin[sid]='spotify';});set.hidden=set.hidden.filter(x=>!ids.includes(x));
@@ -517,10 +567,12 @@ document.addEventListener('click',e=>{
    const set={id:'s'+Date.now(),name:'Sample set',source:'mine',songs:SAMPLE.slice(),added:{},origin:{},hidden:[],isNew:{}};D.sets.unshift(set);save();S.setId=set.id;go('set');break;}
   case 'account':{const on=LIVE?SP.signedIn():D.signedIn;
    openSheet('<h3>Account</h3><p class="hint">'+(on?(LIVE?'Connected to Spotify.':'Demo mode.'):'Not connected to Spotify.')+' Your sets and chords are saved in this browser, so they won\u2019t show up on another device.</p><div style="margin-top:6px"><button class="pick" data-act="'+(on?'signout':'signin')+'"><span style="font-weight:600">'+(on?'Sign out':'Connect Spotify')+'</span>'+(on?'<span class="picknote">Hides your sets until you sign in</span>':'')+'</button>'+
+    (Suggest.on()?'<button class="pick" data-act="levelopen"><span style="font-weight:600">Playing level</span><span class="picknote">'+levelName()+'</span></button>':'')+
+    (D.sugLog&&D.sugLog.length?(t=>'<div class="pick"><span><span style="font-weight:600">AI suggestions</span><span class="songs" style="display:block;font-size:13px;color:var(--muted);margin-top:3px">You kept '+t.kept+' of '+t.suggested+' and added '+t.added+' it missed</span></span></div>')(sugScore()):'')+
     (D.sets.length||Object.keys(D.custom).length?'<button class="pick" data-act="wipeask"><span style="font-weight:600;color:#ff8a7a">Delete all sets and chords</span></button>':'')+'</div>');break;}
   case 'signout':SP.logout();putAway();closeSheet();S.notice='';go('welcome');nav.stack=[navSnap()];toast('Signed out. Sign back in to get your sets back.');break;
   case 'wipeask':{const n=D.sets.length,c=Object.keys(D.custom).length;openSheet('<h3>Delete everything?</h3><p class="hint">This deletes '+n+' set'+(n===1?'':'s')+' and the chords you added for '+c+' song'+(c===1?'':'s')+'. You can\u2019t undo it. Your Spotify playlists stay as they are.</p><div style="display:flex;gap:10px;margin-top:12px"><button class="btn ghost" style="flex:1" data-act="closesheet">Cancel</button><button class="btn" style="flex:1;background:#ff8a7a;color:#2a0b06" data-act="wipe">Delete</button></div>');break;}
-  case 'wipe':{const k=D;D=Object.assign(FRESH(),{signedIn:k.signedIn,shapes:k.shapes,guest:k.guest,playlists:k.playlists,tracks:k.tracks,recent:k.recent||[]});SPOTIFY=LIVE?D.playlists:DEMO_PLAYLISTS;S.fill=null;S.setId=null;store.set(FILL,null);save();closeSheet();go('home');toast('Deleted');break;}
+  case 'wipe':{const k=D;D=Object.assign(FRESH(),{signedIn:k.signedIn,shapes:k.shapes,level:k.level,guest:k.guest,playlists:k.playlists,tracks:k.tracks,recent:k.recent||[]});SPOTIFY=LIVE?D.playlists:DEMO_PLAYLISTS;S.fill=null;S.setId=null;store.set(FILL,null);save();closeSheet();go('home');toast('Deleted');break;}
   case 'home':go('home');break;
   case 'openset':S.setId=id;go('set');break;
   case 'follow':closeSheet();if(!LIVE){openPicker(id);break;}
@@ -589,3 +641,4 @@ document.addEventListener('click',e=>{
 let wasFinding=false;
 setInterval(()=>{if(S.view!=='set')return;const st=getSet(S.setId);if(!st)return;const f=anyFinding(st);if(f||wasFinding)render();wasFinding=f;},300);
 boot();
+Suggest.ready.then(on=>{if(on&&S.view==='picker')render();});
