@@ -179,3 +179,19 @@ label.stepname{margin-bottom:4px}
 .caporow button{width:44px;height:44px;border:0;border-radius:10px;background:var(--surface2);font-size:20px;font-weight:700}
 .clip{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .pickword{color:var(--accent);font-weight:700;font-size:14px;white-space:nowrap;flex:none}
+
+/* Bigger targets and a calmer play screen */
+.back{min-height:44px;min-width:44px;max-width:100%}
+.iconbtn,.avatar{width:44px;height:44px}
+.textbtn{min-height:44px}
+.playhead h1{font-size:26px;line-height:1.15;margin:0 0 2px}.playhead .by{font-size:15px}
+.toolbar{flex-wrap:nowrap;padding:10px 0 12px}
+.toolbar .capo{flex:1;min-width:0;font-weight:700;font-size:16px;line-height:1.2}
+.scrollbtn{height:48px;flex:none}
+.queuebar .btn{min-width:56px;min-height:48px}
+.srow .miniplay{width:40px;height:40px;border-radius:20px}
+.notice{background:#2a2116;border:1px solid #59431f;color:#f3dfbd;border-radius:14px;padding:12px 14px;font-size:15px;line-height:1.45;margin:0 0 22px}
+.pick{min-height:48px}.picknote{margin-left:auto;color:var(--muted);font-size:13px}
+.linkpick{color:var(--text);text-decoration:none;font-weight:600}
+input[type=search]::-webkit-search-cancel-button{display:none}
+.nowbar{bottom:calc(86px + env(safe-area-inset-bottom))}

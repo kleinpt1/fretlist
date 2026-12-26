@@ -13,6 +13,8 @@ It is a plain static site: no build step, no server and no secrets.
 3. Copy the **Client ID** into `js/config.js`. It is public, so it is fine to commit. Fretlist doesn't use the Client Secret, so never add it.
 4. To let friends sign in, add them under **User Management**. The Personal tier allows up to five other people.
 
+People who are not on that list can still use **Try a sample set** on the welcome screen.
+
 With no Client ID, the app runs in demo mode.
 
 ## Publish
